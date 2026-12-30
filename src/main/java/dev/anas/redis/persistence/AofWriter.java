@@ -90,8 +90,19 @@ public final class AofWriter implements AutoCloseable {
     }
 
     @Override
-    public synchronized void close() throws IOException {
+    public void close() throws IOException {
         flushThread.interrupt();
-        buf.close(); // flushes and closes internally
+
+        try {
+            flushThread.join();
+        } catch(InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+
+        synchronized(this) {
+            buf.flush();
+            fos.getFD().sync();
+            buf.close();
+        }
     }
 }

@@ -4,6 +4,7 @@ import java.util.Comparator;
 import java.util.PriorityQueue;
 
 public final class ExpirySweeper {
+    private volatile Thread thread;
     private final Store store;
     private final long intervalMillis;
     private final PriorityQueue<ExpiryEntry> heap = new PriorityQueue<>(
@@ -23,11 +24,15 @@ public final class ExpirySweeper {
     }
 
     public Thread start() {
-        return Thread.ofVirtual().start(this::run);
+        thread = Thread.ofVirtual().start(this::run);
+        return thread;
     }
 
     public void stop() {
         running = false;
+        if(thread != null) {
+            thread.interrupt();
+        }
     }
 
     private void run() {

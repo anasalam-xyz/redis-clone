@@ -18,7 +18,6 @@ Thumbs.db
 *.aof
 dump.rdb
 
-appendonly.aof
 *.aof
 *.txt
 *.log

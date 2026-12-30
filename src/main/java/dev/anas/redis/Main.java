@@ -87,29 +87,23 @@ public final class Main {
             }
         }
 
-        ScheduledExecutorService sched = Executors.newSingleThreadScheduledExecutor(r -> {
-            Thread t = new Thread(r, "aof-rewrite");
-            t.setDaemon(true);
-            return t;
-        });
+        ScheduledExecutorService sched = null;
+        if (config.appendOnly()) {
+            sched = Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "aof-rewrite");
+                t.setDaemon(true);
+                return t;
+            });
 
-        sched.scheduleWithFixedDelay(() -> {
-            try {
-                dispatcher.maybeRewriteAof(store::snapshotAsCommands);
-            } catch (Exception e) {
-                System.err.println("AOF rewrite failed: " + e);
-            }
-        }, 1, 1, TimeUnit.SECONDS);
-
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            try {
-                if (aof != null) {
-                    sched.shutdownNow();
-                    aof.close();
+            sched.scheduleWithFixedDelay(() -> {
+                try {
+                    dispatcher.maybeRewriteAof(store::snapshotAsCommands);
+                } catch (Exception e) {
+                    System.err.println("AOF rewrite failed: " + e);
                 }
-            } catch (IOException ignored) {
-            }
-        }));
+            }, 1, 1, TimeUnit.SECONDS);
+        }
+        ScheduledExecutorService rewriteSched = sched;
 
         Broker broker = new Broker();
         Map<String, Command> pubsub = Map.of(
@@ -117,6 +111,30 @@ public final class Main {
                 "unsubscribe", new UnsubscribeCommand(broker),
                 "publish", new PublishCommand(broker));
 
-        new Server(config.port(), dispatcher, pubsub).start();
+        Server server = new Server(config.port(), dispatcher, pubsub);
+
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            server.stop();
+            sweeper.stop();
+
+            if (rewriteSched != null) {
+                rewriteSched.shutdown();
+                try {
+                    rewriteSched.awaitTermination(30, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            if (aof != null) {
+                try {
+                    aof.close();
+                } catch (IOException e) {
+                    System.err.println("AOF close failed: " + e.getMessage());
+                }
+            }
+        }));
+
+        server.start();
+
     }
 }
