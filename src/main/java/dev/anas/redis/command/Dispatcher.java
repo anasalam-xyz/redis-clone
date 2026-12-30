@@ -82,6 +82,14 @@ public final class Dispatcher {
         return aof != null;
     }
 
+    public int commandCount() {
+        return commands.size();
+    }
+
+    public List<String> commandNames() {
+        return commands.keySet().stream().sorted().toList();
+    }
+
     public boolean rewriteAof(Supplier<Iterator<byte[][]>> snapshot) throws IOException {
         if (aof == null)
             return false;

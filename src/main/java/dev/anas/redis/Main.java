@@ -35,9 +35,11 @@ public final class Main {
         RateLimiter rateLimiter = new RateLimiter();
 
         dispatcher.register("config", new ConfigCommand(config));
+        dispatcher.register("command", new CommandCommand(dispatcher));
 
         dispatcher.register("ping", new PingCommand());
         dispatcher.register("echo", new EchoCommand());
+        dispatcher.register("quit", new QuitCommand());
 
         dispatcher.register("set", new SetCommand(store));
         dispatcher.register("get", new GetCommand(store));
@@ -111,7 +113,7 @@ public final class Main {
                 "unsubscribe", new UnsubscribeCommand(broker),
                 "publish", new PublishCommand(broker));
 
-        Server server = new Server(config.port(), dispatcher, pubsub);
+        Server server = new Server(config.port(), dispatcher, pubsub, broker);
 
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             server.stop();

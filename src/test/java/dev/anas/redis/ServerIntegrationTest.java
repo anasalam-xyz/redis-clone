@@ -6,6 +6,7 @@ import dev.anas.redis.command.handlers.EchoCommand;
 import dev.anas.redis.command.handlers.ExistsCommand;
 import dev.anas.redis.command.handlers.GetCommand;
 import dev.anas.redis.command.handlers.PingCommand;
+import dev.anas.redis.command.handlers.QuitCommand;
 import dev.anas.redis.command.handlers.SetCommand;
 import dev.anas.redis.server.Server;
 import dev.anas.redis.store.Store;
@@ -38,6 +39,7 @@ class ServerIntegrationTest {
         Dispatcher dispatcher = new Dispatcher();
         dispatcher.register("ping",   new PingCommand());
         dispatcher.register("echo",   new EchoCommand());
+        dispatcher.register("quit",   new QuitCommand());
         dispatcher.register("set",    new SetCommand(store));
         dispatcher.register("get",    new GetCommand(store));
         dispatcher.register("del",    new DelCommand(store));
@@ -126,6 +128,19 @@ class ServerIntegrationTest {
             out.write("*1\r\n$4\r\nping\r\n".getBytes(StandardCharsets.US_ASCII));
             out.flush();
             assertArrayEquals("+PONG\r\n".getBytes(StandardCharsets.US_ASCII), readReply(in));
+        }
+    }
+
+    @Test
+    void quitReturnsOkAndClosesConnection() throws IOException {
+        try (Socket s = new Socket("localhost", port)) {
+            OutputStream out = s.getOutputStream();
+            InputStream in = s.getInputStream();
+
+            out.write("*1\r\n$4\r\nquit\r\n".getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+            assertArrayEquals("+OK\r\n".getBytes(StandardCharsets.US_ASCII), readReply(in));
+            assertEquals(-1, in.read());
         }
     }
 

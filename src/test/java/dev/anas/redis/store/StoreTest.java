@@ -796,4 +796,46 @@ class StoreTest {
         });
         assertTrue(st.size() <= 1_000, "size was " + st.size());
     }
+
+    @Test
+    void concurrentIncrementsLoseNothing() throws Exception {
+        Store st = new Store();
+        runConcurrently(8, id -> {
+            for (int i = 0; i < 1000; i++) ok(st.incrementBy(b("c"), 1L));
+        });
+        assertEquals("8000", getStr(st, "c"));
+    }
+
+    @Test
+    void concurrentAppendsLoseNothing() throws Exception {
+        Store st = new Store();
+        runConcurrently(8, id -> {
+            for (int i = 0; i < 200; i++) ok(st.append(b("s"), b("x")));
+        });
+        assertEquals(1600, getStr(st, "s").length());
+    }
+
+    @Test
+    void incrementByOverflowThrowsAndLeavesKeyUntouched() {
+        Store st = new Store();
+        long expiry = future();
+        st.set(b("c"), str(Long.toString(Long.MAX_VALUE)), expiry);
+
+        assertThrows(ArithmeticException.class, () -> st.incrementBy(b("c"), 1L));
+        assertEquals(Long.toString(Long.MAX_VALUE), getStr(st, "c"));
+        assertEquals(expiry, st.getExpiry(b("c")));
+    }
+
+    @Test
+    void incrementByAndAppendTreatExpiredKeyAsFresh() {
+        Store st = new Store();
+        st.set(b("c"), str("100"), past());
+        st.set(b("s"), str("old"), past());
+
+        assertEquals(1L, ok(st.incrementBy(b("c"), 1L)));
+        assertEquals(0L, st.getExpiry(b("c")));
+        assertEquals(3L, ok(st.append(b("s"), b("new"))));
+        assertEquals("new", getStr(st, "s"));
+        assertEquals(0L, st.getExpiry(b("s")));
+    }
 }

@@ -1,6 +1,7 @@
 package dev.anas.redis.server;
 
 import dev.anas.redis.command.Dispatcher;
+import dev.anas.redis.pubsub.Broker;
 import dev.anas.redis.pubsub.Command;
 
 import java.io.IOException;
@@ -18,6 +19,7 @@ public final class Server {
     private final int port;
     private final Dispatcher dispatcher;
     private final Map<String, Command> pubsub;
+    private final Broker broker;
     private volatile boolean running = true;
     private volatile ServerSocket serverSocket;
     private final Set<Socket> clients = ConcurrentHashMap.newKeySet();
@@ -25,9 +27,14 @@ public final class Server {
 
 
     public Server(int port, Dispatcher dispatcher, Map<String, Command> pubsub) {
+        this(port, dispatcher, pubsub, null);
+    }
+
+    public Server(int port, Dispatcher dispatcher, Map<String, Command> pubsub, Broker broker) {
         this.port = port;
         this.dispatcher = dispatcher;
         this.pubsub = pubsub;
+        this.broker = broker;
     }
 
     public void start() throws IOException {
@@ -51,7 +58,7 @@ public final class Server {
                 clients.add(client);
                 executor.execute(() -> {
                     try {
-                        new ClientHandler(client, dispatcher, pubsub).run();
+                        new ClientHandler(client, dispatcher, pubsub, broker).run();
                     } finally {
                         clients.remove(client);
                     }

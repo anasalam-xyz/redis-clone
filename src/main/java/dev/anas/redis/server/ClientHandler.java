@@ -3,6 +3,7 @@ package dev.anas.redis.server;
 import dev.anas.redis.protocol.*;
 import dev.anas.redis.command.Dispatcher;
 import dev.anas.redis.store.Key;
+import dev.anas.redis.pubsub.Broker;
 import dev.anas.redis.pubsub.Command;
 
 import java.io.BufferedOutputStream;
@@ -21,15 +22,21 @@ public final class ClientHandler implements Runnable {
     private final Socket socket;
     private final Dispatcher dispatcher;
     private final Map<String, Command> pubsubCommands;
+    private final Broker broker;
     private final RespParser parser = new RespParser();
     private final Set<Key> subscribedChannels = ConcurrentHashMap.newKeySet();
     private boolean subscribedMode = false;
     private OutputStream out;
 
     public ClientHandler(Socket socket, Dispatcher dispatcher, Map<String, Command> pubsubCommands) {
+        this(socket, dispatcher, pubsubCommands, null);
+    }
+
+    public ClientHandler(Socket socket, Dispatcher dispatcher, Map<String, Command> pubsubCommands, Broker broker) {
         this.socket = socket;
         this.dispatcher = dispatcher;
         this.pubsubCommands = pubsubCommands;
+        this.broker = broker;
         if (socket != null) {
             try {
                 socket.setTcpNoDelay(true);
@@ -65,7 +72,21 @@ public final class ClientHandler implements Runnable {
                     Command pubsubCmd = pubsubCommands.get(name);
                     if (pubsubCmd != null) {
                         pubsubCmd.execute(p.args(), this);
-                    } else if (subscribedMode && !name.equals("ping") && !name.equals("quit")) {
+                    } else if (subscribedMode && name.equals("ping")) {
+                        Reply reply;
+                        if (p.args().length > 2) {
+                            reply = new Reply.Error("ERR wrong number of arguments for 'ping' command");
+                        } else {
+                            byte[] msg = p.args().length == 2 ? p.args()[1] : new byte[0];
+                            reply = new Reply.Array(List.of(
+                                    new Reply.BulkString("pong".getBytes(StandardCharsets.US_ASCII)),
+                                    new Reply.BulkString(msg)));
+                        }
+                        synchronized (this) {
+                            RespWriter.writeTo(out, reply);
+                        }
+                        needFlush = true;
+                    } else if (subscribedMode && !name.equals("quit")) {
                         writeReply(new Reply.Error("ERR Can't execute '" + name
                                 + "': only (P)SUBSCRIBE / (P)UNSUBSCRIBE / PING / QUIT allowed in this context"));
                     } else {
@@ -74,6 +95,12 @@ public final class ClientHandler implements Runnable {
                             RespWriter.writeTo(out, reply);
                         }
                         needFlush = true;
+                        if (name.equals("quit") && !(reply instanceof Reply.Error)) {
+                            synchronized (this) {
+                                out.flush();
+                            }
+                            return;
+                        }
                     }
                 }
 
@@ -84,6 +111,11 @@ public final class ClientHandler implements Runnable {
                 }
             }
         } catch (IOException ignored) {
+        } finally {
+            if (broker != null) {
+                broker.removeClient(this);
+            }
+            clearSubscriptions();
         }
     }
 

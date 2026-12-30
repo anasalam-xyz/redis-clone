@@ -367,6 +367,78 @@ public final class Store {
         }
     }
 
+    public StoreResult<Long> incrementBy(byte[] key, long delta) {
+        lock.lock();
+        try {
+            Key k = new Key(key);
+            Entry old = map.get(k);
+            boolean fresh = old == null || old.isExpired(System.currentTimeMillis());
+
+            if (!fresh && !(old.value() instanceof Value.StringValue)) {
+                return new StoreResult.WrongType<>();
+            }
+
+            long current = 0L;
+            long expireAt = 0L;
+            if (!fresh) {
+                byte[] raw = ((Value.StringValue) old.value()).bytes();
+                current = Long.parseLong(new String(raw, StandardCharsets.US_ASCII));
+                expireAt = old.expireAtMillis();
+            }
+
+            long newValue = Math.addExact(current, delta);
+            if (old != null) {
+                currentMemory -= sizeOf(old);
+            }
+            Entry e = new Entry(
+                    new Value.StringValue(Long.toString(newValue).getBytes(StandardCharsets.US_ASCII)),
+                    expireAt);
+            map.put(k, e);
+            currentMemory += sizeOf(e);
+            evictIfNeeded();
+            return new StoreResult.Success<>(newValue);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public StoreResult<Long> append(byte[] key, byte[] suffix) {
+        lock.lock();
+        try {
+            Key k = new Key(key);
+            Entry old = map.get(k);
+            boolean fresh = old == null || old.isExpired(System.currentTimeMillis());
+
+            if (!fresh && !(old.value() instanceof Value.StringValue)) {
+                return new StoreResult.WrongType<>();
+            }
+
+            byte[] newBytes;
+            long expireAt;
+            if (fresh) {
+                newBytes = suffix;
+                expireAt = 0L;
+            } else {
+                byte[] existing = ((Value.StringValue) old.value()).bytes();
+                newBytes = new byte[existing.length + suffix.length];
+                System.arraycopy(existing, 0, newBytes, 0, existing.length);
+                System.arraycopy(suffix, 0, newBytes, existing.length, suffix.length);
+                expireAt = old.expireAtMillis();
+            }
+
+            if (old != null) {
+                currentMemory -= sizeOf(old);
+            }
+            Entry e = new Entry(new Value.StringValue(newBytes), expireAt);
+            map.put(k, e);
+            currentMemory += sizeOf(e);
+            evictIfNeeded();
+            return new StoreResult.Success<>((long) newBytes.length);
+        } finally {
+            lock.unlock();
+        }
+    }
+
     public StoreResult<Long> listPushAll(byte[] key, byte[][] elements, boolean left) {
         lock.lock();
         try {
